@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>حاسبة السعرات الحرارية</title>
+<!-- مكتبات للتقارير -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+    body {
+        font-family: Tahoma, sans-serif;
+        background: #f4f4f4;
+        margin: 0;
+        padding: 0;
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        min-height: 100vh;
+        transition: background 0.3s, color 0.3s;
+    }
+    body.dark {
+        background: #121212;
+        color: #f4f4f4;
+    }
+    .container {
+        background: #fff;
+        padding: 20px;
+        border-radius: 12px;
+        box-shadow: 0 4px 10px rgba(0,0,0,0.1);
+        width: 380px;
+        text-align: center;
+    }
+    body.dark .container {
+        background: #1e1e1e;
+    }
+    h1 {
+        margin-bottom: 15px;
+    }
+    input, select {
+        width: 90%;
+        padding: 10px;
+        margin: 6px 0;
+        border-radius: 8px;
+        border: 1px solid #ccc;
+    }
+    .suggestions {
+        background: #fff;
+        border: 1px solid #ccc;
+        border-radius: 8px;
+        max-height: 150px;
+        overflow-y: auto;
+        width: 90%;
+        margin: 0 auto;
+        text-align: right;
+    }
+    .suggestions div {
+        padding: 10px;
+        cursor: pointer;
+    }
+    .suggestions div:hover {
+        background: #f1f1f1;
+    }
+    button {
+        width: 95%;
+        padding: 10px;
+        background: #28a745;
+        color: #fff;
+        border: none;
+        border-radius: 8px;
+        font-size: 16px;
+        margin-top: 8px;
+        cursor: pointer;
+    }
+    button:hover {
+        background: #218838;
+    }
+    .toggle-dark {
+        background: #333;
+    }
+    .progress {
+        width: 95%;
+        height: 20px;
+        background: #ddd;
+        border-radius: 10px;
+        margin: 10px auto;
+        overflow: hidden;
+    }
+    .progress-bar {
+        height: 100%;
+        background: #28a745;
+        width: 0;
+        transition: width 0.3s;
+    }
+    ul {
+        list-style: none;
+        padding: 0;
+        text-align: right;
+    }
+    li {
+        background: #f8f8f8;
+        padding: 10px;
+        margin: 6px 0;
+        border-radius: 8px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+    }
+    body.dark li {
+        background: #333;
+    }
+    .delete {
+        background: #dc3545;
+        color: white;
+        border: none;
+        padding: 6px 10px;
+        border-radius: 6px;
+        cursor: pointer;
+    }
+    .delete:hover {
+        background: #c82333;
+    }
+    .total {
+        font-weight: bold;
+        margin-top: 15px;
+    }
+</style>
+</head>
+<body>
+<div class="container">
+    <h1>حاسبة السعرات</h1>
+    <input type="text" id="mealName" placeholder="اسم الوجبة" oninput="showSuggestions()">
+    <div class="suggestions" id="suggestions"></div>
+    <input type="number" id="quantity" placeholder="الكمية بالجرام" value="100" oninput="updateCalories()">
+    <input type="number" id="calories" placeholder="السعرات الحرارية" readonly>
+    <button onclick="addMeal()">إضافة وجبة</button>
+    <button onclick="toggleDarkMode()" class="toggle-dark">الوضع الليلي</button>
+    <button onclick="downloadPDF()">تصدير PDF</button>
+    <button onclick="downloadExcel()">تصدير Excel</button>
+    
+    <div class="progress">
+        <div class="progress-bar" id="progressBar"></div>
+    </div>
+    <div>الهدف اليومي: <span id="goal">2000</span> سعرة</div>
+    <div class="total">المجموع: <span id="totalCalories">0</span> سعرة</div>
+    <ul id="mealList"></ul>
+</div>
+
+<script>
+// قاعدة البيانات لكل 100 جرام
+const foodDB = {
+    "أرز أبيض":130,"أرز بني":111,"دجاج مشوي":239,"لحم بقري":250,"سمك سلمون":206,"بيض مسلوق":78,
+    "بيض مقلي":90,"خبز أبيض":80,"خبز أسمر":70,"تفاح":52,"موز":89,"برتقال":43,"تمر":282,"عنب":69,
+    "فراولة":33,"كمثرى":57,"شوفان":389,"عدس":116,"حمص":164,"فول":341,"بطاطس مسلوقة":87,"بطاطس مقلية":312,
+    "بطاطا حلوة":86,"سبانخ":23,"خيار":15,"طماطم":18,"جزر":41,"فلفل أخضر":20,"بصل":40,"ثوم":149,
+    "ملفوف":25,"بروكلي":34,"قرنبيط":25,"خس":15,"كوسة":17,"باذنجان":25,"فاصوليا خضراء":31,"بازلاء":81,
+    "جبن شيدر":403,"جبن فيتا":264,"جبن قريش":98,"جبن موزاريلا":280,"زبادي كامل":61,"زبادي خالي الدسم":42,
+    "حليب كامل":61,"حليب خالي الدسم":42,"حليب صويا":54,"زبدة":717,"زيت زيتون":884,"زيت نباتي":884,
+    "سكر":387,"عسل":304,"مربى":278,"شوكولاتة":546,"آيس كريم":207,"بسكويت":502,"كيك":350,"بيتزا":266,
+    "برجر":295,"شاورما دجاج":200,"شاورما لحم":250,"كباب":250,"سجق":301,"نقانق":300,"بروستد":260,
+    "مكرونة مسلوقة":131,"مكرونة بالصلصة":150,"لازانيا":135,"كوسكوسي":112,"شوربة خضار":50,"شوربة عدس":101,
+    "فول مدمس":341,"فلافل":333,"حمص بالطحينة":166,"سلطة خضراء":33,"سلطة سيزر":190,"سلطة تبولة":120,
+    "عصير برتقال":45,"عصير تفاح":46,"عصير جزر":39,"شاي":1,"قهوة سادة":2,"قهوة بالحليب":30,"نسكافيه":50,
+    "بيبسي":41,"كوكاكولا":42,"عصير مانجو":60,"لبن":61,"ماء":0,"بذور عباد الشمس":584,"لوز":579,"جوز":654,
+    "فستق":562,"بذور الشيا":486,"سمسم":573,"بذور الكتان":534,"تمر هندي":239,"بسكويت مالح":490
+};
+
+let totalCalories = 0;
+const goal = 2000;
+document.getElementById('goal').innerText = goal;
+
+function showSuggestions() {
+    const input = document.getElementById('mealName').value.trim();
+    const suggestionsDiv = document.getElementById('suggestions');
+    suggestionsDiv.innerHTML = '';
+    if (input.length === 0) return;
+    const matches = Object.keys(foodDB).filter(food => food.includes(input));
+    matches.forEach(food => {
+        const div = document.createElement('div');
+        div.textContent = food;
+        div.onclick = () => {
+            document.getElementById('mealName').value = food;
+            updateCalories();
+            suggestionsDiv.innerHTML = '';
+        };
+        suggestionsDiv.appendChild(div);
+    });
+}
+
+function updateCalories() {
+    const meal = document.getElementById('mealName').value.trim();
+    const quantity = parseFloat(document.getElementById('quantity').value) || 0;
+    if (foodDB[meal]) {
+        const cal = foodDB[meal] * (quantity / 100);
+        document.getElementById('calories').value = Math.round(cal);
+    } else {
+        document.getElementById('calories').value = '';
+    }
+}
+
+function addMeal() {
+    const mealName = document.getElementById('mealName').value;
+    const quantity = parseFloat(document.getElementById('quantity').value);
+    const calories = parseInt(document.getElementById('calories').value);
+    if(mealName === '' || isNaN(calories) || isNaN(quantity)) {
+        alert('يرجى إدخال اسم الوجبة والكمية');
+        return;
+    }
+    const li = document.createElement('li');
+    li.innerHTML = `${mealName} (${quantity} جرام) - ${calories} سعرة 
+        <button class="delete" onclick="deleteMeal(this, ${calories})">حذف</button>`;
+    document.getElementById('mealList').appendChild(li);
+    totalCalories += calories;
+    document.getElementById('totalCalories').innerText = totalCalories;
+    updateProgress();
+    saveData();
+    document.getElementById('mealName').value = '';
+    document.getElementById('quantity').value = 100;
+    document.getElementById('calories').value = '';
+}
+
+function deleteMeal(button, calories) {
+    button.parentElement.remove();
+    totalCalories -= calories;
+    document.getElementById('totalCalories').innerText = totalCalories;
+    updateProgress();
+    saveData();
+}
+
+function updateProgress() {
+    const progress = Math.min((totalCalories / goal) * 100, 100);
+    document.getElementById('progressBar').style.width = progress + '%';
+}
+
+function toggleDarkMode() {
+    document.body.classList.toggle('dark');
+}
+
+function saveData() {
+    const meals = [];
+    document.querySelectorAll('#mealList li').forEach(li => meals.push(li.innerText));
+    const today = new Date().toISOString().split('T')[0];
+    localStorage.setItem('meals_' + today, JSON.stringify({meals, totalCalories}));
+}
+
+function loadData() {
+    const today = new Date().toISOString().split('T')[0];
+    const data = JSON.parse(localStorage.getItem('meals_' + today));
+    if(data) {
+        data.meals.forEach(meal => {
+            const li = document.createElement('li');
+            li.innerHTML = meal;
+            document.getElementById('mealList').appendChild(li);
+        });
+        totalCalories = data.totalCalories;
+        document.getElementById('totalCalories').innerText = totalCalories;
+        updateProgress();
+    }
+}
+
+function downloadPDF() {
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF();
+    doc.text("تقرير الوجبات", 10, 10);
+    let y = 20;
+    document.querySelectorAll('#mealList li').forEach(li => {
+        doc.text(li.innerText, 10, y);
+        y += 10;
+    });
+    doc.text("المجموع: " + totalCalories + " سعرة", 10, y + 10);
+    doc.save("تقرير_السعرات.pdf");
+}
+
+function downloadExcel() {
+    const data = [];
+    document.querySelectorAll('#mealList li').forEach(li => {
+        data.push({ وجبة: li.innerText });
+    });
+    const ws = XLSX.utils.json_to_sheet(data);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "التقرير");
+    XLSX.writeFile(wb, "تقرير_السعرات.xlsx");
+}
+
+loadData();
+</script>
+</body>
+</html>
